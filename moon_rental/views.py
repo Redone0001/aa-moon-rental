@@ -29,7 +29,7 @@ from moon_rental.permissions import (
 from moon_rental.services.extraction import ore_copy_text
 from moon_rental.services.rentals import assign_moon, audit, end_rental, open_auction, place_bid
 from moon_rental.services.reporting import monthly_summary
-from moon_rental.services.structures import attach_moon_structures
+from moon_rental.services.structures import attach_moon_structures, attach_visible_structures
 from moon_rental.services.sync import sync_moons
 from moon_rental.services.wallets import (
     SCOPES,
@@ -132,7 +132,7 @@ def moon_detail(request, moon_id):
 def auction_detail(request, auction_id):
     auction = get_object_or_404(Auction, pk=auction_id)
     moons = Moon.objects.filter(lots__auction=auction)
-    filters = MoonFilters(request.GET, moons=moons)
+    filters = MoonFilters(request.GET, moons=moons, user=request.user)
     highest = Bid.objects.filter(lot=OuterRef("pk")).order_by("-amount", "created_at", "pk")
     lots = (
         auction.lots.filter(moon__in=filters.apply(moons))
@@ -144,6 +144,7 @@ def auction_detail(request, auction_id):
     if auction.settled_at and outcome in {"rented", "unrented"}:
         lots = lots.filter(winning_bid__isnull=outcome == "unrented")
     lot_page = Paginator(lots, 24).get_page(request.GET.get("page"))
+    attach_visible_structures([lot.moon for lot in lot_page], filters.structures)
     # Fetch only the highest bids on this page, rather than every bid in the auction.
     top_bids = Bid.objects.select_related("bidder").in_bulk(
         lot.top_id for lot in lot_page if lot.top_id is not None
@@ -253,7 +254,7 @@ def moon_selection(request, form_class, field_name):
     filter_data = request.POST if request.method == "POST" else request.GET
     if request.POST.get("action") == "clear_filters":
         filter_data = {}
-    filters = MoonFilters(filter_data, moons=moons)
+    filters = MoonFilters(filter_data, moons=moons, user=request.user)
     choices = Paginator(filters.apply(moons), 30).get_page(
         request.POST.get("moon_page") if request.method == "POST" else request.GET.get("page")
     )
@@ -275,7 +276,7 @@ def moon_selection(request, form_class, field_name):
     selected_moons = list(
         moons.filter(pk__in=ids).exclude(pk__in=[moon.pk for moon in visible_moons])[:10]
     )
-    attach_moon_structures([*visible_moons, *selected_moons], user=request.user)
+    attach_visible_structures([*visible_moons, *selected_moons], filters.structures)
     return (
         form,
         not browsing,
@@ -355,14 +356,19 @@ def my_moons(request):
 
 @access(require_manager)
 def rental_list(request):
-    rentals = Rental.objects.select_related("moon", "renter", "auction_lot__auction").all()
+    moons = Moon.objects.filter(pk__in=Rental.objects.values("moon_id"))
+    filters = MoonFilters(request.GET, moons=moons, user=request.user)
+    rentals = Rental.objects.filter(moon__in=filters.apply(moons)).select_related(
+        "moon", "renter", "auction_lot__auction"
+    )
     rentals = Paginator(rentals, 40).get_page(request.GET.get("page"))
-    attach_moon_structures([rental.moon for rental in rentals], user=request.user)
+    attach_visible_structures([rental.moon for rental in rentals], filters.structures)
     return page(
         request,
         "rentals",
         rentals=rentals,
         title="Rental assignments",
+        filters=filters,
     )
 
 

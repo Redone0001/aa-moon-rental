@@ -2,7 +2,7 @@
 
 An Alliance Auth module for auctioning surveyed moons, managing leases and matching rent payments against EVE wallet journals.
 
-**0.2.0a1 is an integration build.** It requires django-esi 10.x, django-eveuniverse 2.2+ (2.x), requests 2.32+ and python-dateutil 2.9+. The table lists Alliance Auth's Python and Django requirements. Local integration tests used Python 3.14.
+**0.2.0a2 is an integration build.** It requires django-esi 10.x, django-eveuniverse 2.2+ (2.x), requests 2.32+ and python-dateutil 2.9+. The table lists Alliance Auth's Python and Django requirements. Local integration tests used Python 3.11 and 3.14.
 
 | Alliance Auth | Python | Django | Moon Mining and Structures |
 | --- | --- | --- | --- |
@@ -25,7 +25,7 @@ Use the normal Alliance Auth Celery and Redis services. Use MySQL/MariaDB in pro
 - Highest and winning bids use the same compact units (for example, `1,2b ISK`), with the full exact amount shown underneath.
 - Each moon is independently awarded at the deadline. Settlement is automatic and repeatable. An admin can end/correct an assignment; managers cannot alter existing leases, including auction awards.
 - Managers can directly assign available moons at a fixed rent. Members see current and past leases under **My moons**.
-- Auction creation and direct assignment offer paginated moon selectors with combined region, constellation, rarity and survey-ore filters, plus moon/system search. Selections and rental terms survive filtering and page changes. Auction selection supports selecting a page, removing individual selections and clearing selections. The bidding page has the same filters and pagination.
+- Auction creation, bidding, direct assignment and the Assignments list support multiple structure types, regions, constellations, rarities and survey ores, plus moon/system search. Selections and rental terms survive filtering and page changes. Auction selection supports selecting a page, removing individual selections and clearing selections.
 - An admin **Administration** overview combines all concurrent rental periods: moons currently rented, all open invoices, current monthly recurring rental income, and a selectable month’s expected revenue, confirmed collections and percentage paid. Current/scheduled auctions and paginated past auctions link to rented/unrented outcomes. A searchable, paginated **global invoice ledger** shows renter, moon, reference, amount, paid amount, remaining balance and status.
 - Auction creation includes a searchable, paginated previous-auction picker, newest first. Add available moons and their individual starting prices while retaining current selections and terms; rented, reserved and unavailable moons are skipped.
 - Optional Discord webhook reminders at selected 24h/12h/6h/1h thresholds; optional Discord Multiverse DMs for outbids, newly issued invoices and partial/full payments. Delivery failures are retried independently of financial transactions.
@@ -41,7 +41,7 @@ Use the normal Alliance Auth Celery and Redis services. Use MySQL/MariaDB in pro
 
 In a populated SQLite test with the missing references mapped to the AA5 squashes, AA's precheck passed. Then `eveonline.0027_change_pk` changed owner primary keys while `moonmining_refinery.owner_id` and `structures_structure.owner_id` still referenced the old keys. The upgrade failed its foreign key checks. Using `--no-deps` only skips dependency resolution.
 
-For an integration test in an existing Auth environment with the prerequisites already installed, replace `<commit>` with the full commit hash from `codex/aa-v6-integration`. Keep Auth pinned to the version under test.
+For an integration test in an existing Auth environment with the prerequisites already installed, replace `<commit>` with the full commit hash from `codex/moon-structure-filters`. Keep Auth pinned to the version under test.
 
 ```bash
 python -m pip install --no-deps 'git+https://github.com/Redone0001/aa-moon-rental.git@<commit>'
@@ -78,7 +78,13 @@ Upgrades also require migration and static collection. Migration `0007` adds ric
 
 For structure details, install and configure [aa-structures](https://aa-structures.readthedocs.io/) in the same Auth instance, including `"structures"` in `INSTALLED_APPS`. On AA5 the optional `structures` extra installs aa-structures 4.x (4.1+). Give viewers `structures.basic_access` plus the appropriate `structures.view_corporation_structures`, `structures.view_alliance_structures` or `structures.view_all_structures` permission. Rental permissions alone do not grant structure visibility.
 
-Structures must have a locally stored `eve_moon` link matching the surveyed moon's EVE ID; names and proximity are never guessed. Rename, removal and visibility changes appear on the next page load after Structures updates its local data. No Moon Rental migration or survey resync is needed for this integration. **No visible structure** means no linked structure is visible to that viewer, rather than proof that the moon is empty. Without Structures installed or basic access, the display reads **Unavailable**. CSV export continues to contain survey and rental data.
+Structures must have a locally stored `eve_moon` link matching the surveyed moon's EVE ID. Rename, removal and visibility changes appear on the next page load after Structures updates its local data. No Moon Rental migration or survey resync is needed for this integration. Without Structures installed or basic access, the structure filter is hidden. CSV export continues to contain survey and rental data.
+
+### Find moons
+
+On auction and assignment pages, open a filter, check one or more options and choose **Apply filters**. Long lists have a search box. Matching any checked option in a filter is enough. Results must match every active filter. For example, selecting **Athanor** and **Tatara** with **R64** shows R64 moons with either refinery. Each moon appears once even if it matches both.
+
+Leave **Structure** at **All moons** to ignore structure type. Choose **Any visible structure** for all linked types or **No visible structure** for moons without a link visible to you. You can combine **No visible structure** with specific types. A structure hidden by your permissions will also count as absent, so check your Structures access before assuming a moon is empty. **Clear filters** keeps the moons you already selected and the rental terms you entered.
 
 Add these scopes to the **existing Alliance Auth EVE developer application**, then use **Wallet accounts → Connect character / Connect corporation** as a rental admin:
 
@@ -102,7 +108,7 @@ Assign permissions to AA groups/states in Django admin:
 Managers and admins inherit app capabilities; they do not need all three permissions. Merely being Django `is_staff` does not grant rental administration. Superusers have all capabilities. Assignments, money records and audit trails remain read-only in Django admin. The singleton **Moon Rental → Configuration** screen permits rental admins with Django staff access to edit only Discord delivery settings; wallet selection still goes through Wallet accounts.
 
 1. A rental admin connects a payment wallet (the first becomes the default) and syncs Moon Mining.
-2. A manager opens an auction or assigns a free moon. Use **Find moons** to combine region, constellation, rarity and ore filters; ore matches any positive surveyed percentage, and rarity is the moon's overall survey class. Choose moons across pages before submitting the rental terms. A reserved or rented moon cannot be selected again.
+2. A manager opens an auction or assigns a free moon. Use [Find moons](#find-moons) to narrow the selection. Ore matches any positive surveyed percentage, and rarity is the moon's overall survey class. Choose moons across pages before submitting the rental terms. A reserved or rented moon cannot be selected again.
 3. Members can inspect scheduled auctions immediately; bids are accepted only from the configured opening time until the deadline. Each accepted bid in the final 120 seconds adds 120 seconds to the whole auction's current deadline, including during extensions. No opening worker is required to enable bidding. The lifecycle task assigns winners on or after the latest deadline. Winning moons remain reserved as scheduled rentals until the advertised rent start. No-bid moons become available again.
 4. Renters pay the invoice recipient in EVE, copying the reference into the ISK transfer reason. Wallet scans confirm payment.
 
@@ -222,6 +228,8 @@ Screenshots are of the running module inside Alliance Auth, using fictional data
 ![Rental invoices](docs/screenshots/invoices-darkly.png)
 
 ![Filtered moon selection in Alliance Auth Darkly](docs/screenshots/moon-filters-auction-darkly.png)
+
+View the structure picker in [Flatly](docs/screenshots/moon-filters-assignment-flatly.png), [Darkly](docs/screenshots/moon-filters-assignment-darkly.png) and [on mobile](docs/screenshots/moon-filters-mobile.png).
 
 ![30-day ore estimates in Alliance Auth Darkly](docs/screenshots/auction-estimates-darkly.png)
 ![Separate rent start and bidding deadline in Alliance Auth Flatly](docs/screenshots/auction-start-flatly.png)

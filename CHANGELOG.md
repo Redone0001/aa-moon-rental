@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0a2
+
+- Filter auction creation, bidding, direct assignment and the Assignments list by visible structure type, any visible structure or no visible structure. Options and results follow aa-structures permissions. Bidders with access can see the linked structures on each moon.
+- Choose multiple regions, constellations, rarities and ores. Keep filters during pagination and bidding. Existing single-choice links still work. Refresh static files after updating. No new database migration is needed.
+
 ## 0.2.0a1
 
 - Add Alliance Auth 6.0.0a2 integration coverage alongside 5.6.0 and 5.7.1. Use Auth's menu hook and django-esi's versioned user agent, and require explicit HTTPS for webhook URLs on both Django versions.

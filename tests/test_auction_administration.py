@@ -275,7 +275,14 @@ def test_history_outcomes_and_ledger_filters(client, admin_user, manager, auctio
     response = client.get(reverse("moon_rental:admin_overview"))
     past = response.context["past_auctions"][0]
     assert past.rented_count == 1 and past.unrented_count == 1
-    response = client.get(reverse("moon_rental:auction", args=[auction.pk]) + "?outcome=unrented")
+    response = client.get(
+        reverse("moon_rental:auction", args=[auction.pk]),
+        {"filter-rarity": ["0", "64"], "outcome": "unrented"},
+    )
+    assert (
+        "filter-rarity=0&amp;filter-rarity=64&amp;outcome=rented&amp;page=1"
+        in response.content.decode()
+    )
     assert [row["lot"].moon for row in response.context["rows"]] == [other]
     assign_moon(
         actor=manager,

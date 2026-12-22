@@ -59,6 +59,39 @@ def test_combined_survey_filters(surveys, filters, expected):
     assert set(form.apply(moons)) == {surveys[i] for i in expected}
 
 
+def test_multiple_choices_match_once_and_combine_across_fields(surveys):
+    moons = Moon.objects.all()
+    data = {
+        "filter-region": ["Tribute", "Vale of the Silent"],
+        "filter-constellation": ["A3-T8B", "4-7M1U"],
+        "filter-rarity": ["16", "64"],
+        "filter-ore": ["45492", "45506"],
+    }
+    form = MoonFilters(data, moons=moons)
+    assert form.is_valid(), form.errors
+    assert list(form.apply(moons).order_by("pk")) == list(surveys)
+    data["filter-constellation"] = ["A3-T8B"]
+    assert list(MoonFilters(data, moons=moons).apply(moons)) == [surveys[0]]
+
+
+def test_legacy_blank_filters_allow_all_surveys(surveys):
+    moons = Moon.objects.all()
+    form = MoonFilters({"filter-region": "", "filter-ore": ""}, moons=moons)
+    assert form.is_valid(), form.errors
+    assert form.apply(moons).count() == 2
+
+
+def test_unavailable_structure_filter_cannot_silently_broaden_results(client, manager, surveys):
+    client.force_login(manager)
+    url = reverse("moon_rental:assign")
+    response = client.get(url)
+    assert "structure" not in response.context["filters"].fields
+    assert response.context["moon_choices"].paginator.count == 2
+    response = client.get(url, {"filter-structure": "none"})
+    assert response.context["filters"].non_field_errors()
+    assert not response.context["moon_choices"]
+
+
 def test_invalid_filters_do_not_silently_show_every_moon(surveys):
     moons = Moon.objects.all()
     form = MoonFilters({"filter-ore": "999999"}, moons=moons)
@@ -235,10 +268,11 @@ def test_auction_filters_are_scoped_and_bid_return_keeps_filters(
     place_bid(actor=pilot, lot_id=lot.pk, amount="1200000000")
     place_bid(actor=pilot, lot_id=lot.pk, amount="1200000001")
     client.force_login(pilot)
-    query = "?filter-region=Vale+of+the+Silent&filter-ore=45506&page=1"
+    query = "?filter-region=Vale+of+the+Silent&filter-ore=45506&filter-ore=45492&page=1"
     url = reverse("moon_rental:auction", args=[auction.pk])
     response = client.get(url + query)
     rows = response.context["rows"]
+    assert response.context["filters"]["ore"].value() == ["45506", "45492"]
     assert len(rows) == 1 and rows[0]["lot"].moon == moon
     assert rows[0]["count"] == 2 and rows[0]["top"].amount == 1200000001
     response = client.post(
@@ -255,7 +289,8 @@ def test_large_auction_is_paginated(client, auction, pilot):
     )
     client.force_login(pilot)
     url = reverse("moon_rental:auction", args=[auction.pk])
-    response = client.get(url)
+    response = client.get(url, {"filter-rarity": ["0", "64"]})
+    assert "filter-rarity=0&amp;filter-rarity=64&amp;page=2" in response.content.decode()
     assert len(response.context["rows"]) == 24
     assert response.context["lots"].paginator.count == 51
     assert len(client.get(url + "?page=3").context["rows"]) == 3

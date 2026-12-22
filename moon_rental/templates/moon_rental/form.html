@@ -17,7 +17,7 @@
         <h3 class="h5 mb-3">Find moons</h3>
         {% include "moon_rental/moon_filters.html" %}
         <hr class="my-4">
-        <div class="d-flex flex-wrap gap-2 justify-content-between mb-3"><h3 class="h6 mb-0">{{ moon_choices.paginator.count }} available moon{{ moon_choices.paginator.count|pluralize }} match</h3><span class="small text-body-secondary">Page {{ moon_choices.number }} of {{ moon_choices.paginator.num_pages }}</span></div>
+        <div class="d-flex flex-wrap gap-2 justify-content-between mb-3"><h3 class="h6 mb-0">{{ moon_choices.paginator.count }} available moon{{ moon_choices.paginator.count|pluralize }} match{{ moon_choices.paginator.count|pluralize:"es," }}</h3><span class="small text-body-secondary">Page {{ moon_choices.number }} of {{ moon_choices.paginator.num_pages }}</span></div>
         {% for field in form %}{% if field.name == selection_name %}{% bootstrap_field field show_label=False %}{% endif %}{% endfor %}
         {% if moon_choices.has_other_pages %}<nav class="d-flex gap-2 mt-3" aria-label="Moon selection pages">{% if moon_choices.has_previous %}<button class="btn btn-sm btn-outline-secondary" type="submit" name="moon_page" value="{{ moon_choices.previous_page_number }}" formnovalidate>Previous moons</button>{% endif %}{% if moon_choices.has_next %}<button class="btn btn-sm btn-outline-secondary" type="submit" name="moon_page" value="{{ moon_choices.next_page_number }}" formnovalidate>Next moons</button>{% endif %}</nav>{% endif %}
         <div class="border-top pt-3 mt-4" aria-live="polite"><strong><span data-moon-selection-count>{{ selection_count }}</span> selected</strong><span class="small text-body-secondary ms-2">Selections are kept when you filter or change pages.</span>

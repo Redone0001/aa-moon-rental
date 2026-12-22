@@ -5,13 +5,81 @@ from datetime import timedelta
 
 from screenshots import BASE, OUT, session  # isort: skip
 
+from django.apps import apps
 from django.conf import settings
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Permission, User
+from django.db import transaction
 from django.utils import timezone
 from playwright.sync_api import sync_playwright
 
 from moon_rental.models import Auction, Moon, SurveyOre
 from moon_rental.services.rentals import open_auction
+
+
+@transaction.atomic
+def seed_structures(admin, moons):
+    """Keep fictional Structures links in the disposable demo for repeat captures."""
+    from allianceauth.eveonline.models import EveCorporationInfo
+    from eveuniverse.models import (
+        EveCategory,
+        EveConstellation,
+        EveGroup,
+        EveMoon,
+        EvePlanet,
+        EveRegion,
+        EveSolarSystem,
+        EveType,
+    )
+    from structures.models import Owner, Structure
+
+    admin.user_permissions.add(
+        *Permission.objects.filter(
+            content_type__app_label="structures",
+            codename__in=["basic_access", "view_all_structures"],
+        )
+    )
+    if Structure.objects.filter(eve_moon_id__in=[m.pk for m in moons]).exists():
+        return
+    category = EveCategory.objects.create(id=65, name="Structure", published=True)
+    group = EveGroup.objects.create(id=1406, name="Refinery", eve_category=category, published=True)
+    types = [
+        EveType.objects.create(id=pk, name=name, eve_group=group, published=True)
+        for pk, name in [(81826, "Metenox Moon Drill"), (35835, "Athanor"), (35836, "Tatara")]
+    ]
+    corporation = EveCorporationInfo.objects.create(
+        corporation_id=98000001, corporation_name="Orbital Industries", corporation_ticker="ORB"
+    )
+    owner = Owner.objects.create(corporation=corporation)
+    planets = {}
+    for i, moon in enumerate(moons):
+        if moon.solar_system not in planets:
+            region = EveRegion.objects.create(id=10000003 + i, name=moon.region)
+            constellation = EveConstellation.objects.create(
+                id=20000001 + i, name=moon.constellation, eve_region=region
+            )
+            system = EveSolarSystem.objects.create(
+                id=30000001 + i,
+                name=moon.solar_system,
+                eve_constellation=constellation,
+                security_status=-0.5,
+            )
+            planets[moon.solar_system] = EvePlanet.objects.create(
+                id=40000001 + i,
+                name=f"{system.name} IV",
+                eve_solar_system=system,
+                eve_type=types[0],
+            )
+        if i % 5:
+            planet = planets[moon.solar_system]
+            linked = EveMoon.objects.create(id=moon.pk, name=moon.name, eve_planet=planet)
+            Structure.objects.create(
+                id=1000000000001 + i,
+                name=f"{moon.solar_system} · Horizon {i + 1}",
+                eve_type=types[i % 3],
+                eve_moon=linked,
+                eve_solar_system=planet.eve_solar_system,
+                owner=owner,
+            )
 
 
 def capture():
@@ -48,6 +116,9 @@ def capture():
         ]
     )
     admin = User.objects.get(username="Rental Administrator")
+    structures = apps.is_installed("structures")
+    if structures:
+        seed_structures(admin, moons)
     auction = open_auction(
         actor=admin,
         title="Regional moon programme",
@@ -78,6 +149,14 @@ def capture():
                     page.get_by_role("button", name=name, exact=True).click()
                     page.wait_for_load_state("networkidle")
 
+                def choose(field, *values, page=page):
+                    summary = page.locator(f"#id_filter-{field}-value")
+                    summary.click()
+                    for value in values:
+                        page.locator(f'[name="filter-{field}"][value="{value}"]').check()
+                    page.keyboard.press("Escape")
+                    assert not page.locator(".mr-filter[open]").count()
+
                 navigate("/moon-rental/auctions/new/")
                 page.locator('[name="title"]').fill("Regional moon programme")
                 page.locator('[name="starts_on"]').fill("03/01/2030")
@@ -91,11 +170,14 @@ def capture():
                 assert page.locator("[data-moon-selection-count]").inner_text() == "1"
                 page.locator('input[type="checkbox"][name="moons"]').first.check()
                 assert page.locator("[data-moon-selection-count]").inner_text() == "2"
-                page.locator('[name="filter-region"]').select_option("Vale of the Silent")
-                page.locator('[name="filter-constellation"]').select_option("A3-T8B")
-                page.locator('[name="filter-rarity"]').select_option("64")
-                page.locator('[name="filter-ore"]').select_option("45506")
+                choose("region", "Vale of the Silent")
+                choose("constellation", "A3-T8B")
+                choose("rarity", "32", "64")
+                choose("ore", "45506", "45511")
+                if structures:
+                    choose("structure", "any")
                 click("Apply filters")
+                assert page.locator('[name="filter-ore"]:checked').count() == 2
                 assert page.locator("[data-moon-selection-count]").inner_text() == "2"
                 assert page.locator('[name="title"]').input_value() == "Regional moon programme"
                 assert page.locator('[name="minimum_bid"]').input_value() == "1200000000.12"
@@ -105,7 +187,7 @@ def capture():
                 click("Select this page")
                 assert int(page.locator("[data-moon-selection-count]").inner_text()) > 2
                 click("Clear filters")
-                assert page.locator('[name="filter-region"]').input_value() == ""
+                assert not page.locator(".mr-filter input:checked").count()
 
                 navigate("/moon-rental/rentals/assign/")
                 page.locator('[name="price"]').fill("1200000000.12")
@@ -115,20 +197,31 @@ def capture():
                 page.locator('input[type="radio"][name="moon"]').first.check()
                 click("Apply filters")
                 assert page.locator('input[type="hidden"][name="moon"]').input_value() != hidden
-                page.locator('[name="filter-region"]').select_option("Vale of the Silent")
-                page.locator('[name="filter-rarity"]').select_option("64")
+                choose("region", "Tribute", "Vale of the Silent")
+                choose("rarity", "64")
+                if structures:
+                    choose("structure", "35835", "35836")
                 click("Apply filters")
                 assert page.locator('[name="price"]').input_value() == "1200000000.12"
+                if structures:
+                    assert page.locator('[name="filter-structure"]:checked').count() == 2
+                    page.locator("#id_filter-structure-value").click()
+                    page.mouse.move(0, 0)
                 page.screenshot(
                     path=str(OUT / f"moon-filters-assignment-{theme}.png"), full_page=True
                 )
 
                 navigate(f"/moon-rental/auctions/{auction.pk}/")
                 assert page.locator("article").count() == 24
-                page.locator('[name="filter-region"]').select_option("Vale of the Silent")
-                page.locator('[name="filter-rarity"]').select_option("64")
+                choose("region", "Vale of the Silent")
+                choose("rarity", "64")
                 click("Apply filters")
                 assert page.locator("article").count() == 10
+                if structures:
+                    choose("structure", "none")
+                    click("Apply filters")
+                    assert page.locator("article").count() == 2
+                    assert page.locator("article").get_by_text("No visible structure").count() == 2
                 page.screenshot(path=str(OUT / f"moon-filters-bidding-{theme}.png"), full_page=True)
                 context.close()
 
@@ -141,6 +234,14 @@ def capture():
             for route in ("/moon-rental/auctions/new/", "/moon-rental/rentals/assign/"):
                 page.goto(BASE + route, wait_until="networkidle")
                 assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+            if structures:
+                page.locator("#id_filter-structure-value").tap()
+                page.locator('[name="filter-structure"][value="any"]').tap()
+                page.locator('[name="filter-structure"][value="81826"]').tap()
+                page.locator('[name="filter-structure"][value="35835"]').tap()
+                assert page.locator('[name="filter-structure"]:checked').count() == 2
+                assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+                page.get_by_role("heading", name="Find moons").evaluate("el => el.scrollIntoView()")
             page.screenshot(path=str(OUT / "moon-filters-mobile.png"), full_page=True)
             browser.close()
     finally:

@@ -30,3 +30,19 @@ input[data-bid-step]::-webkit-inner-spin-button,
 input[data-bid-step]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .mr-bid-arrows { display: flex; flex-direction: column; }
 .mr-bid-arrows .btn { padding: 0 .6rem; border-radius: 0; font-size: .65rem; flex: 1; line-height: 1; }
+
+.mr-filter { position: relative; }
+.mr-filter summary { cursor: pointer; list-style: none; }
+.mr-filter summary::-webkit-details-marker { display: none; }
+.mr-filter summary:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.mr-filter[open] summary, .mr-filter:has(input:checked) summary { border-color: var(--bs-info); }
+.mr-filter-menu { position: absolute; z-index: 1000; width: 100%; margin-top: .25rem; }
+.mr-filter .mr-filter-menu .btn { white-space: normal; }
+.mr-filter-options { max-height: min(16rem, 42vh); overflow-y: auto; overscroll-behavior: contain; }
+.mr-filter-options label:not([hidden]) { display: flex; cursor: pointer; overflow-wrap: anywhere; }
+.mr-filter-options label:hover { background: rgba(var(--bs-info-rgb), .14); }
+.mr-filter-options label:has(input:focus-visible) { outline: 2px solid currentColor; outline-offset: -2px; }
+.mr-filter-options .form-check-input { flex-shrink: 0; margin: 0; }
+@media (max-width: 575px) {
+  .mr-filter-menu { position: static; }
+}

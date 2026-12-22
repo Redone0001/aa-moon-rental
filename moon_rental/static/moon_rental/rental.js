@@ -131,3 +131,74 @@ document.querySelectorAll("input[data-bid-step]").forEach((input) => {
         button.addEventListener("click", () => adjust(Number(button.dataset.bidAdjust)));
     });
 });
+
+// Native details and checkboxes also work without JavaScript.
+document.querySelectorAll(".mr-filter").forEach((filter) => {
+    const summary = filter.querySelector("summary");
+    const value = summary.querySelector("[data-placeholder]");
+    const options = [...filter.querySelectorAll('input[type="checkbox"]')];
+    const search = filter.querySelector('input[type="search"]');
+    const clear = filter.querySelector("button");
+    const refresh = () => {
+        const labels = options.filter(input => input.checked).map(input => input.labels[0].textContent.trim());
+        summary.title = labels.join(", ") || value.dataset.placeholder;
+        value.textContent = labels.length > 2 ? `${labels.length} selected` : summary.title;
+        clear.hidden = labels.length === 0;
+    };
+    filter.addEventListener("change", (event) => {
+        const input = event.target;
+        if (input.name === "filter-structure" && input.checked) {
+            // "Any visible structure" is a shortcut for all types.
+            for (const other of options) {
+                if (other !== input && (input.value === "any" || other.value === "any")) {
+                    other.checked = false;
+                }
+            }
+        }
+        refresh();
+    });
+    clear.addEventListener("click", () => {
+        options.forEach(input => { input.checked = false; });
+        refresh();
+        filter.open = false;
+        summary.focus();
+    });
+    if (search) {
+        search.hidden = false;
+        const narrow = () => {
+            const query = search.value.trim().toLowerCase();
+            for (const input of options) {
+                const label = input.labels[0];
+                label.hidden = !label.textContent.toLowerCase().includes(query);
+            }
+            filter.querySelector("p").hidden = options.some(input => !input.labels[0].hidden);
+        };
+        search.addEventListener("input", narrow);
+        search.addEventListener("keydown", event => {
+            if (event.key === "Enter") event.preventDefault();
+        });
+        filter.addEventListener("toggle", () => {
+            if (!filter.open) {
+                search.value = "";
+                narrow();
+            }
+        });
+    }
+    filter.addEventListener("keydown", event => {
+        if (event.key === "Escape" && filter.open) {
+            filter.open = false;
+            summary.focus();
+        }
+    });
+    filter.addEventListener("focusout", event => {
+        if (event.relatedTarget && !filter.contains(event.relatedTarget)) filter.open = false;
+    });
+    window.addEventListener("pageshow", refresh);
+    refresh();
+});
+
+document.addEventListener("click", event => {
+    document.querySelectorAll(".mr-filter[open]").forEach(filter => {
+        if (!filter.contains(event.target)) filter.open = false;
+    });
+});

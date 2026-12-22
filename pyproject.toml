@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aa-moon-rental"
-version = "0.2.0a1"
+version = "0.2.0a2"
 description = "Moon auctions, rentals and wallet-reconciled invoices for Alliance Auth"
 readme = "README.md"
 requires-python = ">=3.10"

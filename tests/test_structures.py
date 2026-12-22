@@ -147,6 +147,105 @@ def test_matches_ids_and_shows_multiple_structures_in_one_query(
     ]
 
 
+@pytest.fixture
+def structured_moons(moon, structure):
+    other = Moon.objects.create(
+        id=moon.pk + 1, name="Second", region="Tribute", synced_at=moon.synced_at
+    )
+    empty = Moon.objects.create(id=moon.pk + 2, name="Third", synced_at=moon.synced_at)
+    other_eve_moon = EveMoon.objects.create(
+        id=other.pk, name=other.name, eve_planet=structure.eve_moon.eve_planet
+    )
+    athanor = EveType.objects.create(
+        id=35835, name="Athanor", eve_group=structure.eve_type.eve_group, published=True
+    )
+    for i, linked in enumerate([structure.eve_moon, other_eve_moon], start=1):
+        Structure.objects.create(
+            id=structure.pk + i,
+            name=f"Refinery {i}",
+            eve_type=athanor,
+            eve_moon=linked,
+            eve_solar_system=structure.eve_solar_system,
+            owner=structure.owner,
+        )
+    return moon, other, empty
+
+
+@pytest.mark.parametrize("view", ["assign", "create_auction"])
+def test_filter_by_structure_presence_and_type(client, manager, structured_moons, view):
+    moon, other, empty = structured_moons
+    grant_structure_access(manager)
+    client.force_login(manager)
+    url = reverse(f"moon_rental:{view}")
+    for choices, expected in [
+        (["any"], [moon, other]),
+        (["none"], [empty]),
+        (["81826"], [moon]),
+        (["35835", "81826"], [moon, other]),
+        (["none", "81826"], [moon, empty]),
+    ]:
+        response = client.post(url, {"action": "filter", "filter-structure": choices})
+        assert response.context["filters"]["structure"].value() == choices
+        assert response.context["moon_choices"].paginator.count == len(expected)
+        assert set(response.context["moon_choices"]) == set(expected)
+    response = client.post(
+        url,
+        {
+            "action": "filter",
+            "filter-region": "Tribute",
+            "filter-structure": ["35835", "81826"],
+        },
+    )
+    assert list(response.context["moon_choices"]) == [other]
+
+
+def test_hidden_structure_is_absent_from_choices_and_matches_none(client, manager, moon, structure):
+    grant_structure_access(manager, "view_corporation_structures")
+    client.force_login(manager)
+    url = reverse("moon_rental:assign")
+    response = client.get(url, {"filter-structure": "none"})
+    assert list(response.context["moon_choices"]) == [moon]
+    assert "Metenox Moon Drill" not in response.content.decode()
+    assert structure.name not in response.content.decode()
+    response = client.get(url, {"filter-structure": "81826"})
+    assert "structure" in response.context["filters"].errors
+    assert not response.context["moon_choices"]
+
+
+def test_bidding_filters_and_labels_use_only_auction_moons(
+    client, pilot, manager, auction, structure
+):
+    grant_structure_access(pilot)
+    client.force_login(pilot)
+    url = reverse("moon_rental:auction", args=[auction.pk])
+    response = client.get(url, {"filter-structure": "81826"})
+    assert len(response.context["rows"]) == 1
+    assert structure.name in response.content.decode()
+    assert not client.get(url, {"filter-structure": "none"}).context["rows"]
+    # This moon is reserved, so its structure is not an available assignment choice.
+    grant_structure_access(manager)
+    client.force_login(manager)
+    response = client.get(reverse("moon_rental:assign"))
+    assert "Metenox Moon Drill" not in response.content.decode()
+
+
+def test_assignment_history_filters_preserve_multiple_structures(
+    client, manager, pilot, structured_moons, wallet
+):
+    for moon in structured_moons:
+        assign_moon(actor=manager, renter=pilot, moon_id=moon.pk, price="100", duration_months=1)
+    grant_structure_access(manager)
+    client.force_login(manager)
+    url = reverse("moon_rental:rentals")
+    response = client.get(url, {"filter-structure": ["none", "81826"]})
+    assert {r.moon for r in response.context["rentals"]} == {
+        structured_moons[0],
+        structured_moons[2],
+    }
+    assert response.context["rentals"].paginator.count == 2
+    assert "Refinery 2" not in response.content.decode()
+
+
 @pytest.mark.parametrize("permission", [None, "basic_access", "view_all_structures"])
 def test_rental_permissions_alone_do_not_expose_structures(client, manager, structure, permission):
     if permission:
