@@ -6,6 +6,8 @@ from django.core.exceptions import ObjectDoesNotExist
 
 from moon_rental.services.extraction import estimate_pull, ore_copy_text
 
+pytest.importorskip("moonmining")
+
 
 def product(name, share, volume, price):
     ore = SimpleNamespace(name=name, volume=volume, extras=SimpleNamespace(current_price=price))

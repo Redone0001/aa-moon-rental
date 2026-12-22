@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.2.0a1
+
+- Add Alliance Auth 6.0.0a2 integration coverage alongside 5.6.0 and 5.7.1. Use Auth's menu hook and django-esi's versioned user agent, and require explicit HTTPS for webhook URLs on both Django versions.
+- Keep saved surveys accessible without Moon Mining. Install the `moonmining` extra for AA5 survey sync. Eve Universe remains required. See the README for AA6 migration blockers in Moon Mining and Structures. Moon Rental needs no new migration.
 
 - Extend the whole auction deadline by 120 seconds for each accepted bid in its final 120 seconds, including repeated extensions. Keep settlement and outbid notifications aligned with the extended deadline, audit extensions and explain the rule to bidders.
 
@@ -13,8 +16,6 @@
 - Added searchable, paginated reuse of available moons and starting prices from previous auctions.
 - Added Django admin webhook configuration, per-auction reminders, and optional Discord Multiverse DMs for outbids, issued invoices and partial/full wallet payments. Notifications use a transactional retry queue.
 - Added migration 0006, regression coverage and verified screenshots in Darkly, Flatly and mobile layouts.
-
-## Unreleased
 
 - Show current structure types and names from optional aa-structures data in the moon catalogue, details, selectors and rental assignments, matching moon IDs and respecting Structures visibility permissions.
 - Copy fixed 30-day uncompressed ore quantities from auction cards, with a gross value estimate using snapshotted Moon Mining volume and pricing.

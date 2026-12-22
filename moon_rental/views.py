@@ -2,6 +2,7 @@ import json
 from datetime import date
 from functools import wraps
 
+from django.apps import apps
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
@@ -104,7 +105,13 @@ def moon_list(request):
     moons = moons.select_related("current_rental__renter", "reserved_lot__auction")
     moons = Paginator(moons, 40).get_page(request.GET.get("page"))
     attach_moon_structures(moons, user=request.user)
-    return page(request, "moons", moons=moons, query=query)
+    return page(
+        request,
+        "moons",
+        moons=moons,
+        query=query,
+        moonmining_available=apps.is_installed("moonmining"),
+    )
 
 
 @access(require_manager)
@@ -537,6 +544,10 @@ def wallet_action(request, account_id):
 @access(require_admin)
 @require_POST
 def sync(request):
-    count = sync_moons(actor=request.user)
-    messages.success(request, f"Synced {count} moons from moonmining.")
+    try:
+        count = sync_moons(actor=request.user)
+    except ValidationError as exc:
+        messages.error(request, " ".join(exc.messages))
+    else:
+        messages.success(request, f"Synced {count} moons from moonmining.")
     return redirect("moon_rental:moons")

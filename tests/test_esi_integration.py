@@ -1,8 +1,14 @@
 from unittest.mock import Mock, patch
 
 import pytest
+from allianceauth.authentication.models import CharacterOwnership
+from allianceauth.eveonline.models import EveCharacter
 from django.core.exceptions import ValidationError
+from django.urls import reverse
+from esi.models import Scope, Token
 
+from moon_rental import __version__
+from moon_rental.models import WalletAccount
 from moon_rental.services.wallets import SCOPES, connect_wallet, wallet_entries
 
 pytestmark = pytest.mark.django_db
@@ -19,6 +25,45 @@ def token_for(admin_user, kind="corporation"):
     token = Mock(user_id=admin_user.pk, character_id=90000001)
     token.scopes.values_list.return_value = SCOPES[kind]
     return token
+
+
+def test_real_ownership_and_token_use_eve_character_id(client, admin_user, settings):
+    # AA 5 uses a separate database PK. AA 6 uses the EVE character ID as its PK.
+    character = EveCharacter.objects.create(
+        character_id=90000001, character_name="Demo Pilot", corporation_id=98000001
+    )
+    token = Token.objects.create(
+        user=admin_user,
+        character_id=character.character_id,
+        character_name=character.character_name,
+        character_owner_hash="demo",
+        access_token="test-only",
+    )
+    token.scopes.add(Scope.objects.get_or_create(name=SCOPES["character"][0])[0])
+    ownership = CharacterOwnership.objects.get(user=admin_user, character=character)
+
+    client.force_login(admin_user)
+    with patch("moon_rental.services.wallets.requests.get") as get:
+        journal = Mock(headers={}, json=lambda: [])
+        get.side_effect = [Mock(json=lambda: {"name": character.character_name}), journal, journal]
+        response = client.post(reverse("moon_rental:connect_character"), {"_token": token.pk})
+        assert response.url == reverse("moon_rental:wallets")
+        account = WalletAccount.objects.get(authorized_by=admin_user)
+        assert account.eve_id == account.character_id == character.character_id
+        assert list(wallet_entries(account)) == []
+        assert get.call_args.args[0].endswith("/characters/90000001/wallet/journal/")
+        headers = get.call_args.kwargs["headers"]
+        assert __version__ in headers["User-Agent"]
+        assert settings.ESI_USER_CONTACT_EMAIL in headers["User-Agent"]
+        assert "Authorization" in headers
+        assert "Authorization" not in get.call_args_list[0].kwargs["headers"]
+
+        ownership.delete()
+        with pytest.raises(ValidationError, match="no longer owned"):
+            list(wallet_entries(account))
+        with pytest.raises(ValidationError, match="Add this character"):
+            connect_wallet(actor=admin_user, token=token, kind="character")
+        assert get.call_count == 3
 
 
 def test_connect_checks_identity_and_proves_corporate_access(admin_user, ownership):

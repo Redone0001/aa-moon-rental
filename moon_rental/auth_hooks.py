@@ -1,5 +1,6 @@
 from allianceauth import hooks
-from allianceauth.services.hooks import MenuItemHook, UrlHook
+from allianceauth.menu.hooks import MenuItemHook
+from allianceauth.services.hooks import UrlHook
 
 from moon_rental import urls
 from moon_rental.permissions import is_manager

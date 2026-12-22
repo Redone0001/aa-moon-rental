@@ -16,16 +16,21 @@ from eveuniverse.models import (
     EveSolarSystem,
     EveType,
 )
-from moonmining.models import EveOreType, EveOreTypeExtras, MoonProduct
-from moonmining.models import Moon as MiningMoon
 
 from moon_rental.models import Moon, SurveyOre
 from moon_rental.services.sync import sync_moons
 
 pytestmark = pytest.mark.django_db
+requires_moonmining = pytest.mark.skipif(
+    not apps.is_installed("moonmining"), reason="Requires Moon Mining"
+)
 
 
+@requires_moonmining
 def test_real_moonmining_adapter(admin_user, moon):
+    from moonmining.models import EveOreType, EveOreTypeExtras, MoonProduct
+    from moonmining.models import Moon as MiningMoon
+
     category = EveCategory.objects.create(id=25, name="Asteroid", published=True)
     group = EveGroup.objects.create(
         id=1884, name="Exceptional Moon Asteroids", eve_category=category, published=True
@@ -81,6 +86,7 @@ def test_sync_restricted(manager):
         sync_moons(actor=manager)
 
 
+@requires_moonmining
 def test_empty_source_marks_unavailable(admin_user):
     moon = Moon.objects.create(
         id=42, name="Removed", solar_system="A", region="B", synced_at=timezone.now()

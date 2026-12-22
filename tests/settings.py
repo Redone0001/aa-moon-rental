@@ -1,6 +1,7 @@
 """Real Alliance Auth integration settings. SQLite is for tests and local screenshots only."""
 
 import os
+from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -34,7 +35,12 @@ if os.environ.get("MOON_RENTAL_TEST_MYSQL"):
             "PORT": "3306",
         }
     }
-INSTALLED_APPS = [*INSTALLED_APPS, "eveuniverse", "moonmining", "structures", "moon_rental"]  # noqa: F405
+INSTALLED_APPS = [
+    *INSTALLED_APPS,  # noqa: F405
+    "eveuniverse",
+    *(app for app in ("moonmining", "structures") if find_spec(app) is not None),
+    "moon_rental",
+]
 ROOT_URLCONF = "tests.urls"
 WSGI_APPLICATION = None
 CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}

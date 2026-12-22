@@ -1,11 +1,48 @@
 import pytest
+from allianceauth import hooks
+from allianceauth.authentication.models import CharacterOwnership
+from allianceauth.eveonline.models import EveCharacter
 from django.contrib.auth.models import User
-from django.test import Client
+from django.test import Client, override_settings
 from django.urls import reverse
 
+from moon_rental import auth_hooks
 from moon_rental.services.rentals import assign_moon
 
 pytestmark = pytest.mark.django_db
+
+
+def test_aa_hooks_require_a_main_and_render_the_menu(client, pilot):
+    url = reverse("moon_rental:index")
+    assert auth_hooks.url in hooks.get_hooks("url_hook")
+    assert auth_hooks.menu in hooks.get_hooks("menu_item_hook")
+    client.force_login(pilot)
+    with override_settings(ROOT_URLCONF="allianceauth.urls"):
+        assert reverse("moon_rental:index") == url == "/moon-rental/"
+        assert client.get(url).url == reverse("authentication:dashboard")
+        character = EveCharacter.objects.create(
+            character_id=90000001, character_name="Demo Pilot", corporation_id=98000001
+        )
+        CharacterOwnership.objects.create(user=pilot, character=character, owner_hash="demo")
+        pilot.profile.main_character = character
+        pilot.profile.save(update_fields=["main_character"])
+        response = client.get(url)
+        assert response.status_code == 200
+        assert f'href="{url}"' in auth_hooks.menu().render(response.wsgi_request)
+        assert b"moon_rental/rental.js" in response.content
+
+
+def test_missing_moonmining_preserves_the_catalogue(client, admin_user, moon, settings):
+    settings.INSTALLED_APPS = [app for app in settings.INSTALLED_APPS if app != "moonmining"]
+    client.force_login(admin_user)
+    sync_url = reverse("moon_rental:sync")
+    response = client.post(sync_url, follow=True)
+    assert response.status_code == 200
+    assert b"Enable Moon Mining to sync" in response.content
+    assert sync_url.encode() not in response.content
+    assert moon.name.encode() in response.content
+    moon.refresh_from_db()
+    assert moon.available
 
 
 @pytest.mark.parametrize(

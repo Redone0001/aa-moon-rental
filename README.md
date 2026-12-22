@@ -2,7 +2,15 @@
 
 An Alliance Auth module for auctioning surveyed moons, managing leases and matching rent payments against EVE wallet journals.
 
-**Requirements:** Python 3.10+, Alliance Auth 5.6.x, Django 5.2, aa-moonmining 3.2.x, and your normal Alliance Auth Celery/Redis/database services. Use MySQL/MariaDB in production; SQLite is only a local demo/test database and does not provide the row locks required for competing bids.
+**0.2.0a1 is an integration build.** It requires django-esi 10.x, django-eveuniverse 2.2+ (2.x), requests 2.32+ and python-dateutil 2.9+. The table lists Alliance Auth's Python and Django requirements. Local integration tests used Python 3.14.
+
+| Alliance Auth | Python | Django | Moon Mining and Structures |
+| --- | --- | --- | --- |
+| 5.6.0 | 3.10–3.14 | 5.2 | Tested with both apps |
+| 5.7.1 | 3.12–3.14 | 5.2 | Tested with both apps |
+| 6.0.0a2 | 3.12–3.15 | 6.1 | Core and saved surveys work independently. See the upgrade warning below. |
+
+Use the normal Alliance Auth Celery and Redis services. Use MySQL/MariaDB in production. SQLite is only for local tests and demos because it lacks the row locks required for competing bids.
 
 ## Features
 
@@ -29,18 +37,23 @@ An Alliance Auth module for auctioning surveyed moons, managing leases and match
 
 ## Installation
 
-Install into your existing Alliance Auth virtual environment (there is no separate web service):
+**AA6 upgrade warning.** The published aa-moonmining 3.3.0 and aa-structures 4.2.0 require AA below 6 and reference migrations removed in AA6. Sites with either app installed need compatible builds that migrate owner relationships. Keep the apps installed during upgrades and test the complete migration on a database copy first.
+
+In a populated SQLite test with the missing references mapped to the AA5 squashes, AA's precheck passed. Then `eveonline.0027_change_pk` changed owner primary keys while `moonmining_refinery.owner_id` and `structures_structure.owner_id` still referenced the old keys. The upgrade failed its foreign key checks. Using `--no-deps` only skips dependency resolution.
+
+For an integration test in an existing Auth environment with the prerequisites already installed, replace `<commit>` with the full commit hash from `codex/aa-v6-integration`. Keep Auth pinned to the version under test.
 
 ```bash
-pip install 'git+https://github.com/Redone0001/aa-moon-rental.git@master'
+python -m pip install --no-deps 'git+https://github.com/Redone0001/aa-moon-rental.git@<commit>'
 ```
 
-In your Alliance Auth `local.py`, after the existing app and scheduler configuration:
+Enable `eveuniverse` first. Moon Rental migration `0004` uses its local moon data. To import or refresh surveys, install a compatible Moon Mining build and enable `moonmining`. On AA5 the `moonmining` extra installs aa-moonmining 3.2+ (3.x). Without the app, saved snapshots remain available and sync is disabled. A new database starts with an empty catalogue.
+
+Add the following to your Alliance Auth `local.py` after the existing app and scheduler configuration.
 
 ```python
 from celery.schedules import crontab
 
-# moonmining and eveuniverse must already be installed and configured.
 INSTALLED_APPS += ["moon_rental"]
 
 MOON_RENTAL_RETENTION_MONTHS = 12
@@ -63,7 +76,7 @@ Run `python manage.py migrate` and `python manage.py collectstatic --noinput`, t
 
 Upgrades also require migration and static collection. Migration `0007` adds rich Discord embed snapshots; pending plain-text notifications remain deliverable. Migration `0006` adds scheduled bidding, starting-price snapshots and the notification queue. Existing auctions stay open according to their existing deadlines; each existing lot inherits its auction’s original minimum bid. Migration `0005` preserves existing auctions' original deadline-based rent starts. After upgrading, an admin must run **Sync Moon Mining** to populate the new 30-day estimates; the copy button stays disabled until sufficient source data is available. Migration `0004` indexes ores from existing survey snapshots and backfills constellations from locally stored Eve Universe moons without ESI calls. If a constellation is missing locally, the next admin **Sync Moon Mining** fills it from the source survey.
 
-For structure details, install and configure [aa-structures](https://aa-structures.readthedocs.io/) in the same Auth instance, including `"structures"` in `INSTALLED_APPS`. The optional dependency extra `.[structures]` installs aa-structures 4.x (4.1+), verified with Alliance Auth 5.6, Django 5.2, django-esi 10.1 and Eve Universe 2.2. Give viewers `structures.basic_access` plus the appropriate `structures.view_corporation_structures`, `structures.view_alliance_structures` or `structures.view_all_structures` permission. Rental permissions alone do not grant structure visibility.
+For structure details, install and configure [aa-structures](https://aa-structures.readthedocs.io/) in the same Auth instance, including `"structures"` in `INSTALLED_APPS`. On AA5 the optional `structures` extra installs aa-structures 4.x (4.1+). Give viewers `structures.basic_access` plus the appropriate `structures.view_corporation_structures`, `structures.view_alliance_structures` or `structures.view_all_structures` permission. Rental permissions alone do not grant structure visibility.
 
 Structures must have a locally stored `eve_moon` link matching the surveyed moon's EVE ID; names and proximity are never guessed. Rename, removal and visibility changes appear on the next page load after Structures updates its local data. No Moon Rental migration or survey resync is needed for this integration. **No visible structure** means no linked structure is visible to that viewer, rather than proof that the moon is empty. Without Structures installed or basic access, the display reads **Unavailable**. CSV export continues to contain survey and rental data.
 
@@ -152,7 +165,7 @@ This calculation uses exactly 30 days; Moon Mining's existing monthly value usua
 ```bash
 python3 -m venv .venv
 . .venv/bin/activate
-pip install -e '.[test,screenshots]'
+python -m pip install 'allianceauth==5.7.1' -e '.[test,moonmining,structures,screenshots]'
 python manage.py migrate
 python manage.py check
 pytest --cov=moon_rental --cov-report=term-missing
@@ -161,9 +174,11 @@ ruff format --check .
 python -m build
 ```
 
-Alliance Auth depends on `mysqlclient`; install your OS's MySQL/MariaDB client development headers and `pkg-config` first. Local settings in `tests/settings.py` use SQLite, an in-memory cache and mocked core Redis statistics; production never imports these settings. Tests use the real AA templates, permissions, database migrations and moonmining models. SSO/ESI calls are tested with controlled responses rather than live player credentials.
+For the AA6 core suite, use a separate environment with `python -m pip install 'allianceauth==6.0.0a2' -e '.[test]'`. Test settings load Moon Mining and Structures when installed. Tests requiring absent integrations are skipped. Use a separate SQLite database for each fresh run.
 
-CI checks Python 3.10/3.12/3.13, packaging, migrations, code style, and the full suite on MySQL 8.4, including simultaneous bid/settlement tests. For an existing local MySQL database `moon_rental` (root password `test` on localhost), set `MOON_RENTAL_TEST_MYSQL=1` to run those tests locally.
+Alliance Auth depends on `mysqlclient`. Install your OS's MySQL/MariaDB client development headers and `pkg-config` first. Local settings in `tests/settings.py` use SQLite, an in-memory cache and mocked core Redis statistics. Tests use real AA hooks, templates, permissions, token queries and database migrations with controlled HTTP responses.
+
+CI checks Python 3.10/3.12/3.13/3.14, packaging, migrations, code style, and the AA5 suite on MySQL 8.4, including simultaneous bid/settlement tests. For an existing local MySQL database `moon_rental` (root password `test` on localhost), set `MOON_RENTAL_TEST_MYSQL=1` to run those tests locally.
 
 For a disposable demo and screenshot reproduction:
 

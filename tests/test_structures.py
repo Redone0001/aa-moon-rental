@@ -2,7 +2,7 @@ from copy import copy
 
 import pytest
 from allianceauth.authentication.models import CharacterOwnership
-from allianceauth.eveonline.models import EveCharacter, EveCorporationInfo
+from allianceauth.eveonline.models import EveAllianceInfo, EveCharacter, EveCorporationInfo
 from django.contrib.auth.models import Permission
 from django.test import override_settings
 from django.urls import reverse
@@ -16,13 +16,15 @@ from eveuniverse.models import (
     EveSolarSystem,
     EveType,
 )
-from structures.models import Owner, Structure
 
 from moon_rental.models import Moon
 from moon_rental.services.rentals import assign_moon
 from moon_rental.services.structures import attach_moon_structures
 
 pytestmark = pytest.mark.django_db
+structures = pytest.importorskip("structures.models")
+Owner = structures.Owner
+Structure = structures.Structure
 
 
 def grant_structure_access(user, visibility="view_all_structures"):
@@ -169,6 +171,34 @@ def test_corporation_visibility_uses_upstream_rules(client, manager, moon, struc
     )
     CharacterOwnership.objects.create(user=manager, character=character, owner_hash="demo")
     assert structure.name in client.get(url).content.decode()
+
+
+def test_alliance_visibility_follows_the_owning_corporation(manager, moon, structure):
+    grant_structure_access(manager, "view_alliance_structures")
+    alliance = EveAllianceInfo.objects.create(
+        alliance_id=99000001, alliance_name="Demo Alliance", alliance_ticker="DEMO"
+    )
+    member = EveCorporationInfo.objects.create(
+        corporation_id=98000002,
+        corporation_name="Members",
+        corporation_ticker="MEM",
+        alliance=alliance,
+    )
+    character = EveCharacter.objects.create(
+        character_id=90000001,
+        character_name="Demo Pilot",
+        corporation_id=member.corporation_id,
+        alliance_id=alliance.alliance_id,
+    )
+    CharacterOwnership.objects.create(user=manager, character=character, owner_hash="demo")
+    attach_moon_structures([moon], user=manager)
+    assert moon.visible_structures == []
+
+    owner = structure.owner.corporation
+    owner.alliance = alliance
+    owner.save(update_fields=["alliance"])
+    attach_moon_structures([moon], user=manager)
+    assert [s["name"] for s in moon.visible_structures] == [structure.name]
 
 
 def test_missing_optional_app_never_queries_structures(

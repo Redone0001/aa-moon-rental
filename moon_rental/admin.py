@@ -38,6 +38,8 @@ class ConfigurationForm(forms.ModelForm):
     class Meta:
         model = models.Configuration
         fields = ["discord_webhook_url", "discord_dm_enabled", "discord_guild_id"]
+        # Validate the explicit HTTPS URL before Django can infer a scheme (changed in 6.0).
+        field_classes = {"discord_webhook_url": forms.CharField}
         widgets = {"discord_webhook_url": forms.PasswordInput(render_value=True)}
         help_texts = {
             "discord_webhook_url": "Public auction reminders. Leave blank to disable. Treat this URL as a secret.",

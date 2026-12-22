@@ -1,5 +1,7 @@
 from decimal import Decimal
 
+from django.apps import apps
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
@@ -11,9 +13,11 @@ from moon_rental.services.rentals import audit
 
 @transaction.atomic
 def sync_moons(*, actor):
-    from moonmining.models import Moon as MiningMoon
-
     require_admin(actor)
+    if not apps.is_installed("moonmining"):
+        raise ValidationError("Enable Moon Mining to sync the catalogue.")
+
+    MiningMoon = apps.get_model("moonmining", "Moon")
     at = timezone.now()
     source = MiningMoon.objects.select_related(
         "eve_moon__eve_planet__eve_solar_system__eve_constellation__eve_region"
@@ -21,7 +25,7 @@ def sync_moons(*, actor):
     seen = []
     for moon in source:
         snapshot, _ = Moon.objects.update_or_create(
-            pk=moon.pk,
+            pk=moon.eve_moon_id,
             defaults={
                 "name": moon.name,
                 "solar_system": moon.solar_system().name,
@@ -52,7 +56,7 @@ def sync_moons(*, actor):
                 if p.amount > 0
             ]
         )
-        seen.append(moon.pk)
+        seen.append(snapshot.pk)
     # Removed upstream moons remain visible to existing renters, but cannot be offered again.
     Moon.objects.exclude(pk__in=seen).update(available=False)
     audit(actor, "moons.sync", actor, f"{len(seen)} moons")

@@ -9,6 +9,7 @@ from django.db import transaction
 from django.urls import reverse
 from django.utils import timezone
 
+from moon_rental.admin import ConfigurationForm
 from moon_rental.models import Configuration, Notification
 from moon_rental.services.notifications import (
     configure_notifications,
@@ -185,6 +186,11 @@ def test_webhook_validation_and_service_permissions(admin_user, manager, url):
         configure_notifications(actor=admin_user, webhook_url=url, dm_enabled=True, guild_id=123)
     with pytest.raises(PermissionDenied):
         configure_notifications(actor=manager, webhook_url=WEBHOOK, dm_enabled=True, guild_id=123)
+
+
+def test_webhook_form_requires_an_explicit_https_scheme():
+    form = ConfigurationForm(data={"discord_webhook_url": WEBHOOK.removeprefix("https://")})
+    assert "discord_webhook_url" in form.errors
 
 
 def test_django_admin_changes_only_discord_settings(client, admin_user, manager, config):

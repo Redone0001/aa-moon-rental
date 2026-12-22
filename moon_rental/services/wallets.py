@@ -6,7 +6,9 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
+from esi.http_utils import build_user_agent
 
+from moon_rental import __version__
 from moon_rental.models import Configuration, Invoice, PaymentReceipt, WalletAccount
 from moon_rental.permissions import require_admin
 from moon_rental.services.rentals import audit
@@ -25,7 +27,7 @@ def default_wallet():
 
 
 def esi_get(path, *, token=None, page=None):
-    headers = {"User-Agent": "aa-moon-rental/0.1.0 (Alliance Auth community app)"}
+    headers = {"User-Agent": build_user_agent("aa-moon-rental", __version__)}
     if token:
         headers["Authorization"] = f"Bearer {token.valid_access_token()}"
     response = requests.get(

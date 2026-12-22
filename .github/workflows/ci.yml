@@ -21,7 +21,7 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-      - run: pip install -e '.[test]'
+      - run: pip install -e '.[test,moonmining,structures]'
       - run: ruff check . && ruff format --check .
       - run: python manage.py check && python manage.py makemigrations --check --dry-run
       - run: python -m build
@@ -31,7 +31,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ['3.10', '3.12', '3.13']
+        include:
+          - {python: '3.10', auth: '5.6.0', extras: 'test,moonmining,structures'}
+          - {python: '3.12', auth: '5.7.1', extras: 'test,moonmining,structures'}
+          - {python: '3.13', auth: '5.7.1', extras: 'test,moonmining,structures'}
+          - {python: '3.14', auth: '6.0.0a2', extras: 'test'}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,7 +44,8 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
           cache: pip
-      - run: pip install -e '.[test]'
+      - run: pip install 'allianceauth==${{ matrix.auth }}' -e '.[${{ matrix.extras }}]'
+      - run: python manage.py check && python manage.py makemigrations moon_rental --check --dry-run
       - run: pytest -q --cov=moon_rental --cov-report=term-missing
   mysql:
     name: MySQL concurrency
@@ -66,5 +71,5 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-      - run: pip install -e '.[test]'
+      - run: pip install -e '.[test,moonmining,structures]'
       - run: pytest -q
